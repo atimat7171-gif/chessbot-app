@@ -1,0 +1,16 @@
+# Build outputs & generated R.java
+build/
+gen/
+*.apk
+*.apk.idsig
+
+# Local signing keystore (keep private; auto-generated locally by build.sh)
+key.jks
+
+# Local Android SDK & large native engine binary (see README / GitHub Releases)
+sdk/
+lib/
+
+# Logs & scratch outputs
+*.log
+debug.txt
