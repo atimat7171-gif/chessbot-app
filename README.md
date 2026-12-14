@@ -1,131 +1,109 @@
-# ♟️ ChessBot (Android Accessibility Companion)
+<p align="center">
+  <img src="docs/images/knight.svg" width="88" alt="ChessBot knight icon">
+</p>
+<h1 align="center">ChessBot</h1>
+<p align="center">
+  A native Android chess companion for practice against computer opponents.<br>
+  Compare moves, inspect positions and run Stockfish 19 on your phone.
+</p>
+<p align="center">
+  <a href="https://github.com/atimat7171-gif/chessbot-app/releases/download/v3.0.0/ChessBot-v3.0.0.apk"><strong>Download APK · v3.0.0</strong></a> &nbsp; · &nbsp;
+  <a href="#first-run">First run</a> &nbsp; · &nbsp;
+  <a href="docs/DEVELOPMENT.md">Build from source</a> &nbsp; · &nbsp;
+  <a href="https://github.com/atimat7171-gif/chessbot-app/releases/tag/v3.0.0">Release notes</a>
+</p>
+<p align="center">
+  <img alt="Android 8.0 and later" src="https://img.shields.io/badge/Android-8.0%2B-8EE7C9?style=flat-square">
+  <img alt="ARM64" src="https://img.shields.io/badge/ABI-arm64--v8a-263A40?style=flat-square">
+  <img alt="Stockfish 19" src="https://img.shields.io/badge/Stockfish-19-8EE7C9?style=flat-square">
+  <a href="LICENSE"><img alt="App license MIT" src="https://img.shields.io/badge/App_license-MIT-263A40?style=flat-square"></a>
+</p>
 
-An open-source, standalone Android Accessibility companion app that reads a Chess.com board via Android Accessibility nodes, evaluates positions locally with **Stockfish 19**, and plays or proposes moves with safe confirmation, recovery, and a live in-app diagnostic console.
+<p align="center">
+  <a href="docs/images/play.png"><img src="docs/images/play.png" width="31%" alt="Play tab with Human Play, think time, move confirmation and side controls"></a>
+  &nbsp;
+  <a href="docs/images/board.png"><img src="docs/images/board.png" width="31%" alt="Board tab showing the opening position, highlighted e2 and e4, and engine evaluation"></a>
+  &nbsp;
+  <a href="docs/images/log.png"><img src="docs/images/log.png" width="31%" alt="Log tab showing two local engine tests and the event filters"></a>
+</p>
+<p align="center"><sub>Play · Board · Log &nbsp; — &nbsp; UI illustrations based on the v3.0.0 layouts, with example positions and log values. Select an image to enlarge it.</sub></p>
 
-[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
-[![Built by AI](https://img.shields.io/badge/Built%20by%20AI-100%25-6366F1?style=for-the-badge)](https://github.com/atimat7171-gif/chessbot-app)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
-[![Release](https://img.shields.io/github/v/release/atimat7171-gif/chessbot-app?style=for-the-badge&color=success)](https://github.com/atimat7171-gif/chessbot-app/releases)
+## First run
 
----
+**Try the engine before granting permissions.** Install the [signed APK](https://github.com/atimat7171-gif/chessbot-app/releases/download/v3.0.0/ChessBot-v3.0.0.apk) on an ARM64 device running Android 8.0 or later. You can check the download against [SHA256SUMS](https://github.com/atimat7171-gif/chessbot-app/releases/download/v3.0.0/SHA256SUMS).
 
-## 🤖 Credits & AI-Built Notice
+1. Open **Play**. Start with **Human Play** and **0.7 s**.
+2. Open **Board** and tap **Test UCI**. ChessBot asks the local engine to analyze the starting position. A highlighted pair such as e2 and e4 shows the suggested move. The pieces stay in their starting positions.
+3. Open **Log** and look for **Self-test OK**. Switch to **Engine** in Play and run the test again to compare the two searches.
 
-> **Built 100% by AI.**
-> This application—including its Java source code, state machine, chess validation helpers, UI, test suite, and documentation—was designed, written, tested, and packaged by AI directly on an Android device using Termux (`aapt2`, `javac`, `d8`, and `apksigner`).
->
-> **Chess Engine Credit:** Analysis and move generation are powered by **Stockfish 19** by the Stockfish developers ([stockfishchess.org](https://stockfishchess.org), [official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish)), licensed under GPLv3 (see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)).
+The local test runs without a Chess.com session, Accessibility, an overlay or a network connection. The two styles can choose the same move.
 
----
+## Choose a playing style
 
-## ✨ Features
+| | Human Play · default | Engine |
+| --- | --- | --- |
+| Search | Up to four candidate moves | One principal variation |
+| Choice | Favors strong moves, with some opening variety and occasional inaccuracies | Always uses Stockfish's top choice |
+| Try it for | Exploring alternatives in a familiar position | Checking a tactical line |
 
-- **No Screen Capture & No Game Modification**: Reads Chess.com's accessibility tree directly (square descriptions such as `"White Pawn on e2"` and `"e4, empty"`), requiring no MediaProjection screen-recording permission and no root access.
-- **In-App Diagnostic Console (`MainActivity` & `BotLog`)**:
-  - Real-time, color-coded structured event log (`INFO`, `BOARD`, `ENGINE`, `MOVE`, `WARN`, `ERROR`) stored in an in-memory ring buffer (350 entries) and saved to `chessbot.log`.
-  - Filter buttons (`All`, `Moves`, `Errors`), `Auto` / `Manual` scroll toggle, `Copy` to clipboard, and `Clear`.
-  - **Board / FEN / Engine Inspector**: Displays an ASCII 8×8 board with coordinates, selectable/copyable FEN (`Copy FEN`), and live Stockfish UCI telemetry (`Last`, `Pend`, `Eval`, `Depth/SelDepth`, `Nodes`, `Time`, `PV`).
-  - **`Test UCI` Self-Test**: Runs Stockfish locally on the starting position inside the app so you can verify engine output and console rendering before opening Chess.com.
-- **Reliable Chess State & Engine Integration (`ChessLogic` & `Stockfish`)**:
-  - Full board sanity checks (single kings, non-adjacent kings, no back-rank pawns, piece limits).
-  - Pre-search opponent-check guard (`inCheck`) so illegal check FENs are never sent to Stockfish.
-  - Castling (`KQkq`) and observed en passant (`ep`) tracking in FEN, plus automatic revocation and recalculation if Chess.com rejects an inferred castling move.
-  - Checkmate / stalemate (`bestmove (none)`) handling without spin-looping.
-  - Out-of-process Stockfish watchdog timeout and automatic engine restart on crash (up to 3 consecutive retries).
-- **Safe Move Confirmation & Recovery (`BotService` & `TapService`)**:
-  - **2-frame settle debouncing** avoids reading mid-animation board transitions.
-  - **Pre-tap re-verification** aborts tapping if the board changed or vanished while Stockfish was thinking.
-  - **Fast-reply detection** distinguishes an exact move confirmation (`CONFIRMED_EXACT`) from an instant opponent counter-move (`CONFIRMED_WITH_REPLY`) so the bot does not stall.
-  - **Smart tap recovery**: Tries destination-only completion first if the source square remained selected, then retries source+destination and promotion picker buttons (`queen`, `rook`, `bishop`, `knight`).
-  - **Optional Safe Step Mode**: Check `Confirm move before tapping` to inspect each proposed move and approve (`PLAY` / `Confirm & Tap`) or `SKIP` manually.
-  - **Draggable Floating Overlay**: Compact status bar with `PAUSE`/`RESUME`, `SYNC`, `LOG`, and `STOP`.
+**Think time** gives Stockfish 0.3, 0.7, 1.5 or 3 seconds per search. Longer searches can reach greater depth. ChessBot remembers your style, time and confirmation preference. Style changes take effect on the next search.
 
----
+[See how move selection works](docs/DEVELOPMENT.md#how-human-play-makes-a-choice) for the scoring limits, a worked example and the source.
 
-## 📥 Download & Installation
+## Practice against a computer
 
-1. Download the signed APK (`ChessBot-v2.0.0.apk`) from [GitHub Releases](https://github.com/atimat7171-gif/chessbot-app/releases).
-2. Install the APK on an **Android 8.0+ (`arm64-v8a`)** device.
-   - *Android 13+ note*: If Accessibility permission is greyed out as restricted, open **Settings → Apps → ChessBot → `⋮` (top right) → Allow restricted settings** first.
-3. Open **ChessBot** and complete setup:
-   - Tap **`1. Access: OFF`** → turn **ON** the **ChessBot** accessibility service.
-   - Tap **`2. Overlay: OFF`** → enable **Display over other apps** so the draggable floating controller appears over Chess.com.
+ChessBot reads the visible Chess.com board through Android Accessibility. It can propose a move for approval or tap it automatically. Use this with computer opponents in permitted practice sessions. The app does not check the opponent type. See the [Chess.com Fair Play Policy](https://www.chess.com/legal/fair-play).
 
----
+1. In **Play**, tap **Enable access** and enable the ChessBot service in Android settings. This lets it inspect accessible windows and perform taps. The board reader expects English square descriptions.
+2. Tap **Enable overlay** if you want the floating panel. Turn on **Confirm before each move** for your first session.
+3. Open a new computer game in Chess.com. Switch to ChessBot, choose **Play White** or **Play Black** for your side, then return to the board. From the starting position, Black waits for White's first move.
+4. Review each suggestion. Tap **PLAY** on the panel or **Confirm & Tap** in ChessBot. **SKIP** cancels the proposal and waits for a board change. With confirmation off, ChessBot taps automatically.
+5. Tap **STOP** when finished. Disable Accessibility in Android settings when you no longer need the service.
 
-## 🎮 How to Use
+### Floating controls
 
-1. **Quick Verification (Optional)**:
-   - Inside **ChessBot**, tap **`Test UCI`**. You should see the starting board, FEN, Stockfish evaluation, and `Self-test OK` in the Console Log.
-2. **Choose Safety & Speed Options**:
-   - Tap **`Time: 700ms`** to cycle think time between `300ms`, `700ms`, `1500ms`, and `3000ms`.
-   - *(Recommended for first run)* Check **`Confirm move before tapping (safe step mode)`** so you can approve every move manually before any tap occurs. Uncheck it for hands-free play.
-3. **Start a Game on Chess.com**:
-   - Open **Chess.com** and start a game (try an offline/bot match first).
-   - Switch back to **ChessBot** and tap **`Play White`** or **`Play Black`** matching your color (start either at the opening position or when it is your side's turn).
-   - Switch back to **Chess.com**.
-4. **Floating Panel Controls**:
-   - Drag the top text of the floating overlay to move it off the board.
-   - **`PAUSE` / `RESUME`**: Pause tapping while keeping the board/FEN/log monitor active.
-   - **`SYNC`**: Force an immediate board re-read and clear any stuck pending-move state.
-   - **`LOG`**: Jump directly back to `MainActivity` to inspect the board, FEN, Stockfish output, or copy logs.
-   - **`PLAY <move>` / `SKIP`**: Appears when safe confirmation mode is enabled.
-   - **`STOP`**: Shut down `BotService` and Stockfish cleanly.
+<p align="center">
+  <img src="docs/images/overlay.png" width="716" alt="Illustrated floating panel while waiting for the opponent and while approving a move">
+</p>
 
----
+Drag the panel by its title to keep the squares visible. **PAUSE** suspends move execution. **RESUME** continues the session. **LOG** opens the event list. **SYNC** clears the pending move, reads the board again and unpauses the session. Use it when the board is stable and it is your turn.
 
-## 🧱 Architecture Overview
+## Read the position
 
-```text
-src/com/antigem/chessbot/
-├── MainActivity.java   # In-app console, Board/FEN/Engine cards, controls, Test UCI
-├── BotService.java     # Main state machine, settle debounce, recovery, floating overlay
-├── TapService.java     # AccessibilityService tree reader, multi-window fallback, gesture taps
-├── ChessLogic.java     # Pure-Java sanity checks, check detection, FEN, move/transition logic
-├── Stockfish.java      # UCI subprocess client, info parser, timeout watchdog, health checks
-├── BotLog.java         # Thread-safe structured event ring buffer & live state store
-└── Vision.java         # Legacy template/vision utilities retained for compatibility
-test/
-├── TestChessBot.java   # Unit tests (ChessLogic, BotLog) + live Stockfish UCI integration tests
-├── TestVision.java     # Legacy vision test harness
-└── TestTpl.java        # Legacy template test harness
-```
+| Board field | Meaning |
+| --- | --- |
+| **Last / Pend** | The last recorded move and the move awaiting verification. In a local test, Last shows the proposed opening. |
+| **Eval** | Score for the side being analyzed. +0.30 is about 30 centipawns in its favor. M3 signals a forced mate in three. |
+| **Depth / Nodes / Time** | Search depth and selective depth, positions examined and elapsed engine time. |
+| **PV** | Principal variation, the continuation the engine expects. |
+| **Copy FEN** | Copies the position in Forsyth–Edwards Notation. Long-press the board to copy the text diagram instead. |
 
----
+## Troubleshooting
 
-## 🛠️ Build from Source & Run Tests
+| Symptom | What to check |
+| --- | --- |
+| Test UCI is unavailable | Stop the active session and wait for any previous test to finish. |
+| No board or partial board | Check **Enable access**, show the entire board, close dialogs and verify the Chess.com interface is in English. The reader needs 64 squares. |
+| No floating panel | Check **Display over other apps** for ChessBot. The app controls still work without the panel. |
+| Wrong side or uncertain castling rights | Start a new session from the initial position. An existing board cannot reveal every earlier king, rook or pawn move. |
+| A session stops unexpectedly | Check **Log → Errors**. Some devices restrict background services. |
 
-Built without Gradle using standard Android CLI tools (`aapt2`, `javac` Java 8, `d8`, `apksigner`, `keytool`, `python3`).
+**Local data** · ChessBot needs no screen recording or root access. The APK requests no Internet permission. Log keeps the latest 350 entries in memory. During sessions the app can also append events to `chessbot.log` in its app-specific files directory. **Clear** empties the in-memory list. Review copied logs for positions and window package names before sharing.
 
-### Prerequisites
-1. Place an Android SDK `android.jar` (API 34 recommended) at `sdk/android.jar`.
-2. Place an `arm64-v8a` Stockfish binary at `lib/arm64-v8a/libstockfish.so`.
-   - You can obtain Stockfish 19 from [official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish) or extract `lib/arm64-v8a/libstockfish.so` from the release APK.
+## Explore the code
 
-### Build Signed APK
+The Java app was built with AI on Android using Termux tools. The [developer guide](docs/DEVELOPMENT.md) walks through the engine setup, an executable [Java example](examples/Opening.java), tests and APK signing. After preparing the engine and Android SDK, run these commands from the project root.
+
 ```bash
-chmod +x build.sh
-./build.sh
+sh test/run.sh
+bash build.sh
 apksigner verify --verbose --print-certs ChessBot.apk
 ```
-(`build.sh` generates a local `key.jks` automatically if missing and outputs `ChessBot.apk`.)
 
-### Run Unit & Stockfish Integration Tests
-```bash
-mkdir -p "$TMPDIR/chessbot-test"
-javac -nowarn -source 8 -target 8 -d "$TMPDIR/chessbot-test" \
-  src/com/antigem/chessbot/ChessLogic.java \
-  src/com/antigem/chessbot/BotLog.java \
-  src/com/antigem/chessbot/Stockfish.java \
-  test/TestChessBot.java
-java -cp "$TMPDIR/chessbot-test" TestChessBot ./lib/arm64-v8a/libstockfish.so
-```
+- [MainActivity](src/com/antigem/chessbot/MainActivity.java) and [BoardView](src/com/antigem/chessbot/BoardView.java) draw the tabs and board.
+- [HumanPlay](src/com/antigem/chessbot/HumanPlay.java) chooses among variations returned by the [Stockfish client](src/com/antigem/chessbot/Stockfish.java).
+- [BotService](src/com/antigem/chessbot/BotService.java) coordinates the board reader, move confirmation and recovery.
 
----
+## Credits and licenses
 
-## ⚠️ Known Limitations & Disclaimer
-
-- **Accessibility Label Dependency**: `TapService` expects English Chess.com node labels (`"White Pawn on e2"`, `"e4, empty"`, and promotion controls containing `"queen"`, `"rook"`, `"bishop"`, `"knight"`).
-- **Mid-Game Attachment**: When started mid-game, castling availability is inferred from pieces on home squares and automatically revoked if rejected by the board; en passant squares are tracked only for double pawn pushes observed during the session; halfmove clock defaults to `0`.
-- **Architecture & Service Limits**: Prebuilt release targets `arm64-v8a` only; `BotService` runs without a foreground notification service, so aggressive OEM battery savers may restrict extended idle sessions.
-- **Educational & Experimental Use**: Provided as-is under the [MIT License](./LICENSE) for learning Android Accessibility Services, UCI engine integration, and automated state-machine design. Use responsibly and only in offline/practice environments permitted by platform rules. Not affiliated with Chess.com or Stockfish.
+ChessBot's Android code uses the [MIT license](LICENSE). The bundled engine is [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), by the Stockfish developers, distributed under the [GNU GPL v3](docs/licenses/Stockfish-GPL-3.0.txt). See [third-party notices and engine source](THIRD_PARTY_NOTICES.md). ChessBot is independent of Chess.com and the Stockfish project.

@@ -238,6 +238,11 @@ public class BotService extends Service {
             s.awaitingConfirmMove = "";
             s.pendingMove = "-";
             s.lastMove = "-";
+            s.choice = "";
+            s.engineEval = s.enginePv = s.fen = "-";
+            s.engineDepth = s.engineSelDepth = 0;
+            s.engineNodes = s.engineTimeMs = 0;
+            s.boardText = "(no board captured yet)";
             s.engineAlive = false;
             s.engineRestarts = 0;
         });
@@ -532,7 +537,10 @@ public class BotService extends Service {
 
         String fen = currentFen();
         setStatus("THINKING", "Stockfish thinking (" + movetime + "ms)...");
-        Stockfish.Result res = engine.search(fen, movetime);
+        boolean human = getSharedPreferences(HumanPlay.PREFS, MODE_PRIVATE)
+                .getBoolean(HumanPlay.ENABLED, true);
+        HumanPlay.Decision decision = HumanPlay.search(engine, fen, movetime, stable, myColorWhite, human);
+        Stockfish.Result res = decision.move;
 
         if (!running) return LOOP_INTERVAL_MS;
 
@@ -553,7 +561,7 @@ public class BotService extends Service {
 
         consecutiveEngineFailures = 0;
         lastEngineResult = res;
-        publishEngineResult(res);
+        publishEngineResult(res, decision.description);
 
         if (res.noLegalMoves) {
             myTurn = false;
@@ -578,7 +586,7 @@ public class BotService extends Service {
                 + "\npv " + res.pv);
 
         BotLog.log(BotLog.Level.ENGINE, "UCI",
-                "Best: " + mv + (res.ponder != null ? " (ponder " + res.ponder + ")" : "")
+                decision.description + " | Move: " + mv + (res.ponder != null ? " (ponder " + res.ponder + ")" : "")
                         + " | eval " + res.formatScore()
                         + " | d" + res.depth + "/" + res.seldepth
                         + " | " + res.nodes + "n " + res.timeMs + "ms",
@@ -879,9 +887,10 @@ public class BotService extends Service {
         });
     }
 
-    private void publishEngineResult(Stockfish.Result res) {
+    private void publishEngineResult(Stockfish.Result res, String description) {
         final String eval = res.formatScore();
         BotLog.updateState(s -> {
+            s.choice = res.bestMove == null ? "" : res.bestMove + "  ·  " + description;
             s.engineEval = eval;
             s.engineDepth = res.depth;
             s.engineSelDepth = res.seldepth;
@@ -960,11 +969,15 @@ public class BotService extends Service {
 
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setBackgroundColor(0xE00F172A);
+        android.graphics.drawable.GradientDrawable panel = new android.graphics.drawable.GradientDrawable();
+        panel.setColor(0xF5132227);
+        panel.setCornerRadius(12 * getResources().getDisplayMetrics().density);
+        panel.setStroke(2, 0xFF39645C);
+        overlay.setBackground(panel);
         overlay.setPadding(20, 14, 20, 14);
 
         overlayTitle = new TextView(this);
-        overlayTitle.setTextColor(0xFF38BDF8);
+        overlayTitle.setTextColor(0xFF86E7CA);
         overlayTitle.setTextSize(12);
         overlayTitle.setText("ChessBot · STARTING");
         overlay.addView(overlayTitle);
@@ -984,13 +997,14 @@ public class BotService extends Service {
         btnSkip = compactOverlayButton("SKIP", 0xFF9A3412, v -> postToBot(this::handleSkipAction));
         btnSkip.setVisibility(View.GONE);
         btnPause = compactOverlayButton("PAUSE", 0xFF334155, v -> postToBot(() -> setPaused(!paused)));
-        btnSync = compactOverlayButton("SYNC", 0xFF1D4ED8, v -> postToBot(this::handleResyncAction));
+        btnSync = compactOverlayButton("SYNC", 0xFF14695E, v -> postToBot(this::handleResyncAction));
         Button btnLog = compactOverlayButton("LOG", 0xFF475569, v -> {
             Intent open = new Intent(this, MainActivity.class)
+                    .putExtra("logs", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(open);
         });
-        Button btnStop = compactOverlayButton("STOP", 0xFF991B1B, v -> stopSelf());
+        Button btnStop = compactOverlayButton("STOP", 0xFF893A48, v -> stopSelf());
 
         row.addView(btnConfirm);
         row.addView(btnSkip);
@@ -1027,7 +1041,10 @@ public class BotService extends Service {
         b.setAllCaps(true);
         b.setTextSize(10);
         b.setTextColor(0xFFFFFFFF);
-        b.setBackgroundColor(bgColor);
+        android.graphics.drawable.GradientDrawable chip = new android.graphics.drawable.GradientDrawable();
+        chip.setCornerRadius(6 * getResources().getDisplayMetrics().density);
+        chip.setColor(bgColor);
+        b.setBackground(chip);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setMinHeight(0);

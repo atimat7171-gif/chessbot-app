@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" role="img" aria-label="ChessBot knight">
+  <path fill="#8EE7C9" d="M16,0 H48 Q64,0 64,16 V48 Q64,64 48,64 H16 Q0,64 0,48 V16 Q0,0 16,0 Z"/>
+  <path fill="#102528" d="M16,47 H50 C50,28 44,14 30,14 L24,8 L23,19 L10,33 L14,39 L20,38 L30,31 C31,38 18,39 16,47 Z M15,50 H51 V55 H15 Z"/>
+  <path fill="#8EE7C9" d="M22,25 L27,23 L25,27 H22 Z M34,20 Q45,26 45,43 L42,43 Q42,31 34,20 Z"/>
+</svg>

@@ -5,6 +5,7 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -16,6 +17,7 @@ public class Stockfish {
     private final BufferedWriter out;
     private final Timer watchdog = new Timer("stockfish-watchdog", true);
     private volatile boolean closed;
+    private int multiPv = 1;
 
     /** Structured UCI search output for display, logging, and error recovery. */
     public static final class Result {
@@ -138,7 +140,37 @@ public class Stockfish {
         return false;
     }
 
-    public synchronized Result search(String fen, long movetime) {
+    public Result search(String fen, long movetime) {
+        return searchLines(fen, movetime, false)[0];
+    }
+
+    /** First result is always the engine verdict, including game-over and error results. */
+    synchronized Result[] searchLines(String fen, long movetime, boolean human) {
+        InfoParsed[] lines = new InfoParsed[human ? 4 : 1];
+        Result best = searchInternal(fen, movetime, lines);
+        if (!human || best.bestMove == null || lines[0] == null
+                || !best.bestMove.equals(lines[0].firstMove()) || lines[0].depth != best.depth
+                || !lines[0].scoreBound.isEmpty() || !"cp".equals(lines[0].scoreType)) {
+            return new Result[]{best};
+        }
+        ArrayList<Result> results = new ArrayList<>();
+        results.add(best);
+        for (int i = 1; i < lines.length; i++) {
+            InfoParsed p = lines[i];
+            if (p == null || p.depth != best.depth || !p.scoreBound.isEmpty()
+                    || !"cp".equals(p.scoreType) || p.pv.isEmpty()) continue;
+            boolean duplicate = false;
+            for (Result prior : results) {
+                if (prior.bestMove.equals(p.firstMove())) duplicate = true;
+            }
+            if (!duplicate) results.add(new Result(p.firstMove(), null, p.depth, p.seldepth,
+                    p.scoreType, p.scoreValue, p.scoreBound, p.nodes, p.nps, p.timeMs,
+                    p.pv, false, false, null));
+        }
+        return results.toArray(new Result[0]);
+    }
+
+    private Result searchInternal(String fen, long movetime, InfoParsed[] lines) {
         if (!isAlive()) {
             return deadResult("engine process not running");
         }
@@ -146,14 +178,13 @@ public class Stockfish {
         final boolean[] timedOut = {false};
         TimerTask watch = scheduleWatchdog(Math.max(4000L, clampedMove + 5000L), timedOut);
 
-        int depth = 0, seldepth = 0, scoreVal = 0;
-        String scoreType = null, scoreBound = "";
-        long nodes = 0, nps = 0, timeMs = 0;
-        String pv = "";
         String lastError = null;
-        boolean hasExactScore = false;
 
         try {
+            if (multiPv != lines.length) {
+                send("setoption name MultiPV value " + lines.length);
+                multiPv = lines.length;
+            }
             send("position fen " + fen);
             send("go movetime " + clampedMove);
             String line;
@@ -170,25 +201,12 @@ public class Stockfish {
 
                 if (trimmed.startsWith("info ")) {
                     InfoParsed p = parseInfo(trimmed);
-                    boolean newDepth = p.depth > depth;
-                    if (newDepth) {
-                        depth = p.depth;
-                        hasExactScore = false;
-                    }
-                    if (p.seldepth > 0) seldepth = p.seldepth;
-                    if (p.nodes > 0) nodes = p.nodes;
-                    if (p.nps > 0) nps = p.nps;
-                    if (p.timeMs > 0) timeMs = p.timeMs;
-
-                    boolean exactLine = p.scoreBound.isEmpty();
-                    if (p.scoreType != null && (exactLine || !hasExactScore)) {
-                        scoreType = p.scoreType;
-                        scoreVal = p.scoreValue;
-                        scoreBound = p.scoreBound;
-                        if (exactLine) hasExactScore = true;
-                    }
-                    if (!p.pv.isEmpty() && (exactLine || pv.isEmpty())) {
-                        pv = p.pv;
+                    if (p.rank < 1 || p.rank > lines.length) continue;
+                    if (p.scoreType != null) {
+                        // Threads can report a shallower final batch. Keep its actual
+                        // depth, score and PV together, never a previous maximum.
+                        if (p.rank == 1) java.util.Arrays.fill(lines, null);
+                        lines[p.rank - 1] = p;
                     }
                     continue;
                 }
@@ -197,11 +215,12 @@ public class Stockfish {
                     String[] parts = trimmed.split("\\s+");
                     String mv = parts.length > 1 ? parts[1] : null;
                     String ponder = (parts.length >= 4 && "ponder".equals(parts[2])) ? parts[3] : null;
-                    boolean none = mv == null || "(none)".equals(mv);
-                    return new Result(
-                            none ? null : mv, ponder, depth, seldepth,
-                            scoreType, scoreVal, scoreBound, nodes, nps, timeMs, pv,
-                            none, false, lastError);
+                    boolean none = mv == null || "(none)".equals(mv) || "0000".equals(mv);
+                    InfoParsed top = lines[0];
+                    if (top == null || (!none && !mv.equals(top.firstMove()))) top = new InfoParsed();
+                    return new Result(none ? null : mv, ponder, top.depth, top.seldepth,
+                            top.scoreType, top.scoreValue, top.scoreBound, top.nodes, top.nps,
+                            top.timeMs, top.pv, none, false, lastError);
                 }
             }
             if (timedOut[0]) return deadResult("Stockfish timed out");
@@ -234,6 +253,11 @@ public class Stockfish {
     }
 
     private static final class InfoParsed {
+        int rank = 1;
+        String firstMove() {
+            int end = pv.indexOf(' ');
+            return end < 0 ? pv : pv.substring(0, end);
+        }
         int depth;
         int seldepth;
         String scoreType;
@@ -250,7 +274,9 @@ public class Stockfish {
         String[] tok = line.split("\\s+");
         for (int i = 1; i < tok.length; i++) {
             String k = tok[i];
-            if ("depth".equals(k) && i + 1 < tok.length) {
+            if ("multipv".equals(k) && i + 1 < tok.length) {
+                p.rank = parseIntSafe(tok[++i]);
+            } else if ("depth".equals(k) && i + 1 < tok.length) {
                 p.depth = parseIntSafe(tok[++i]);
             } else if ("seldepth".equals(k) && i + 1 < tok.length) {
                 p.seldepth = parseIntSafe(tok[++i]);
@@ -264,7 +290,11 @@ public class Stockfish {
                 String type = tok[++i];
                 if ("cp".equals(type) || "mate".equals(type)) {
                     p.scoreType = type;
-                    p.scoreValue = parseIntSafe(tok[++i]);
+                    try {
+                        p.scoreValue = Integer.parseInt(tok[++i]);
+                    } catch (NumberFormatException invalid) {
+                        p.scoreType = null;
+                    }
                     if (i + 1 < tok.length && ("lowerbound".equals(tok[i + 1]) || "upperbound".equals(tok[i + 1]))) {
                         p.scoreBound = tok[++i];
                     }

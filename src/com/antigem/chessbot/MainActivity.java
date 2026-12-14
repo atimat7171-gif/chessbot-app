@@ -62,14 +62,13 @@ public class MainActivity extends Activity implements BotLog.Listener {
     private Button accBtn;
     private Button ovBtn;
     private Button pauseBtn;
-    private Button timeBtn;
     private Button testBtn;
     private CheckBox confirmCheck;
 
     private LinearLayout confirmCard;
     private TextView confirmText;
 
-    private TextView boardView;
+    private BoardView boardView;
     private TextView engineView;
     private TextView fenView;
 
@@ -79,164 +78,201 @@ public class MainActivity extends Activity implements BotLog.Listener {
     private ScrollView logScroll;
     private TextView logView;
 
+    private static final int INK = 0xFF0C1519, PANEL = 0xFF152328, SURFACE = 0xFF263A40;
+    private static final int MINT = 0xFF8EE7C9, WHITE = 0xFFF3F7F4, MUTED = 0xFFA8BEC1;
+    private final Button[] tabs = new Button[3];
+    private final LinearLayout[] pages = new LinearLayout[3];
+    private final Button[] times = new Button[TIME_PRESETS.length];
+    private final Button[] styles = new Button[2];
+    private ScrollView pageScroll;
+    private TextView styleHint, choiceView, boardLabel;
+    private android.content.SharedPreferences prefs;
+    private boolean human, lastOrientation;
+    private String highlighted = "";
+    private int tab;
+
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
         BotLog.setUiDispatcher(uiHandler::post);
+        prefs = getSharedPreferences(HumanPlay.PREFS, MODE_PRIVATE);
+        human = prefs.getBoolean(HumanPlay.ENABLED, true);
+        confirmMode = prefs.getBoolean("confirm", false);
+        timeIndex = prefs.getInt("time", 1);
+        if (timeIndex < 0 || timeIndex >= times.length) timeIndex = 1;
+        movetimeMs = TIME_PRESETS[timeIndex];
 
-        ScrollView pageScroll = new ScrollView(this);
-        pageScroll.setBackgroundColor(0xFF0B1220);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(14);
-        root.setPadding(pad, dp(18), pad, dp(24));
-        pageScroll.addView(root);
-
-        // Header
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout shell = column();
+        shell.setBackgroundColor(INK);
+        shell.setPadding(dp(16), dp(12), dp(16), 0);
+        LinearLayout header = rowLayout(0);
         header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("ChessBot Console");
-        title.setTextSize(21);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xFFF8FAFC);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        title.setLayoutParams(titleLp);
-        header.addView(title);
-
-        statusBadge = new TextView(this);
-        statusBadge.setTextSize(11);
-        statusBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        statusBadge.setTextColor(0xFFFFFFFF);
-        statusBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
-        statusBadge.setBackground(pill(0xFF334155, 10));
+        android.widget.ImageView mark = new android.widget.ImageView(this);
+        mark.setImageResource(R.drawable.knight);
+        header.addView(mark, dp(40), dp(40));
+        LinearLayout brand = column();
+        brand.setPadding(dp(10), 0, dp(6), 0);
+        TextView name = label("ChessBot", 21, WHITE);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.addView(name);
+        TextView sub = label("STOCKFISH 19", 10, MINT);
+        sub.setLetterSpacing(0.14f);
+        brand.addView(sub);
+        header.addView(brand, weightedLp(1f, 0));
+        statusBadge = label("", 11, WHITE);
+        statusBadge.setGravity(Gravity.CENTER);
+        statusBadge.setPadding(dp(10), dp(6), dp(10), dp(6));
+        statusBadge.setMaxWidth(dp(146));
         header.addView(statusBadge);
-        root.addView(header);
+        shell.addView(header);
 
-        // Permissions & Live Summary Card
-        LinearLayout permCard = card();
-        infoView = new TextView(this);
-        infoView.setTextSize(12);
-        infoView.setTypeface(Typeface.MONOSPACE);
-        infoView.setTextColor(0xFFCBD5E1);
-        permCard.addView(infoView);
+        LinearLayout navigation = rowLayout(dp(14));
+        navigation.setBackground(pill(PANEL, 14));
+        navigation.setPadding(dp(4), dp(4), dp(4), dp(4));
+        String[] labels = {"Play", "Board", "Log"};
+        for (int i = 0; i < pages.length; i++) {
+            final int idx = i;
+            tabs[i] = actionBtn(labels[i], PANEL, v -> showTab(idx));
+            navigation.addView(tabs[i], weightedLp(1, 0));
+            pages[i] = column();
+        }
+        shell.addView(navigation);
+        pageScroll = new ScrollView(this);
+        pageScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = column();
+        content.setPadding(0, 0, 0, dp(22));
+        pageScroll.addView(content);
+        shell.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout permRow = rowLayout(dp(8));
-        accBtn = actionBtn("1. Accessibility", 0xFF1E293B, v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        ovBtn = actionBtn("2. Overlay", 0xFF1E293B, v ->
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()))));
-        permRow.addView(accBtn, weightedLp(1f, dp(6)));
-        permRow.addView(ovBtn, weightedLp(1f, 0));
-        permCard.addView(permRow);
-        root.addView(permCard);
+        confirmCard = card();
+        confirmCard.setBackground(pill(0xFF18453D, 16));
+        confirmCard.setVisibility(View.GONE);
+        confirmText = label("", 14, WHITE);
+        confirmCard.addView(confirmText);
+        LinearLayout buttons = rowLayout(dp(8));
+        buttons.addView(actionBtn("Confirm & Tap", MINT,
+                v -> sendServiceAction(BotService.ACTION_CONFIRM_MOVE)), weightedLp(1.3f, dp(6)));
+        buttons.addView(actionBtn("Skip", SURFACE,
+                v -> sendServiceAction(BotService.ACTION_SKIP_MOVE)), weightedLp(1, 0));
+        confirmCard.addView(buttons);
+        content.addView(confirmCard);
+        for (LinearLayout page : pages) content.addView(page);
+        buildPlay(pages[0]);
+        buildBoard(pages[1]);
+        buildLogs(pages[2]);
+        setContentView(shell);
+        showTab(saved != null ? saved.getInt("tab") : getIntent().getBooleanExtra("logs", false) ? 2 : 0);
 
-        // Controls Card
-        LinearLayout ctrlCard = card();
-        LinearLayout row1 = rowLayout(0);
-        row1.addView(actionBtn("Play White", 0xFF0F766E, v -> startBot(true)), weightedLp(1f, dp(6)));
-        row1.addView(actionBtn("Play Black", 0xFF1E40AF, v -> startBot(false)), weightedLp(1f, dp(6)));
-        pauseBtn = actionBtn("Pause", 0xFF475569, v -> sendServiceAction(BotService.ACTION_TOGGLE_PAUSE));
-        row1.addView(pauseBtn, weightedLp(0.9f, dp(6)));
-        row1.addView(actionBtn("Stop", 0xFF991B1B, v -> sendServiceAction(BotService.ACTION_STOP)),
-                weightedLp(0.8f, 0));
-        ctrlCard.addView(row1);
+        if (BotLog.getEntries().isEmpty()) BotLog.log(BotLog.Level.INFO, "UI", "ChessBot ready");
+    }
 
-        LinearLayout row2 = rowLayout(dp(8));
-        row2.addView(actionBtn("Resync", 0xFF1D4ED8, v -> {
-            if (!BotLog.getState().running) {
-                Toast.makeText(this, "Bot is not running", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            sendServiceAction(BotService.ACTION_RESYNC);
-        }), weightedLp(1f, dp(6)));
-
-        timeBtn = actionBtn("Time: 700ms", 0xFF334155, v -> cycleThinkTime());
-        row2.addView(timeBtn, weightedLp(1.1f, dp(6)));
-
-        testBtn = actionBtn("Test UCI", 0xFF3F3F46, v -> runEngineSelfTest());
-        row2.addView(testBtn, weightedLp(0.9f, 0));
-        ctrlCard.addView(row2);
+    private void buildPlay(LinearLayout root) {
+        LinearLayout setup = card();
+        setup.addView(sectionTitle("Playing style"));
+        LinearLayout styleRow = rowLayout(dp(10));
+        styles[0] = actionBtn("Human Play", SURFACE, v -> selectStyle(true));
+        styles[1] = actionBtn("Engine", SURFACE, v -> selectStyle(false));
+        styleRow.addView(styles[0], weightedLp(1, dp(6)));
+        styleRow.addView(styles[1], weightedLp(1, 0));
+        setup.addView(styleRow);
+        styleHint = label("", 13, MUTED);
+        styleHint.setPadding(0, dp(9), 0, dp(16));
+        setup.addView(styleHint);
+        renderStyle();
+        setup.addView(sectionTitle("Think time"));
+        LinearLayout speed = rowLayout(dp(10));
+        String[] duration = {"0.3 s", "0.7 s", "1.5 s", "3 s"};
+        for (int i = 0; i < times.length; i++) {
+            final int index = i;
+            times[i] = actionBtn(duration[i], SURFACE, v -> selectTime(index));
+            speed.addView(times[i], weightedLp(1f, i == 3 ? 0 : dp(5)));
+        }
+        highlight(times, timeIndex, SURFACE);
+        setup.addView(speed);
 
         confirmCheck = new CheckBox(this);
-        confirmCheck.setText("Confirm move before tapping (safe step mode)");
-        confirmCheck.setTextSize(12);
-        confirmCheck.setTextColor(0xFFE2E8F0);
-        confirmCheck.setPadding(0, dp(6), 0, 0);
+        confirmCheck.setText("Confirm before each move");
+        confirmCheck.setTextSize(14);
+        confirmCheck.setTextColor(WHITE);
+        confirmCheck.setChecked(confirmMode);
+        confirmCheck.setMinHeight(dp(46));
         confirmCheck.setOnCheckedChangeListener((btn, checked) -> {
             confirmMode = checked;
+            prefs.edit().putBoolean("confirm", checked).apply();
             BotLog.updateState(s -> s.confirmBeforeTap = checked);
             if (BotLog.getState().running) {
-                Intent i = new Intent(this, BotService.class)
-                        .setAction(BotService.ACTION_SET_CONFIRM)
-                        .putExtra(BotService.EXTRA_CONFIRM, checked);
-                startService(i);
-            } else {
-                BotLog.log(BotLog.Level.INFO, "UI",
-                        "Confirm before tapping set to " + (checked ? "ON" : "OFF"));
+                startService(new Intent(this, BotService.class).setAction(BotService.ACTION_SET_CONFIRM)
+                        .putExtra(BotService.EXTRA_CONFIRM, checked));
             }
         });
-        ctrlCard.addView(confirmCheck);
-        root.addView(ctrlCard);
+        setup.addView(confirmCheck);
+        root.addView(setup);
 
-        // Pending Confirmation Card
-        confirmCard = card();
-        confirmCard.setBackground(pill(0xFF14532D, 10));
-        confirmCard.setVisibility(View.GONE);
+        LinearLayout session = card();
+        session.addView(sectionTitle("Session"));
+        infoView = label("", 13, MUTED);
+        infoView.setPadding(0, dp(6), 0, 0);
+        session.addView(infoView);
+        choiceView = label("", 13, MINT);
+        choiceView.setPadding(0, dp(6), 0, 0);
+        session.addView(choiceView);
+        LinearLayout side = rowLayout(dp(12));
+        side.addView(actionBtn("Play White", WHITE, v -> startBot(true)), weightedLp(1, dp(6)));
+        side.addView(actionBtn("Play Black", INK, v -> startBot(false)), weightedLp(1, 0));
+        session.addView(side);
+        LinearLayout actions = rowLayout(dp(7));
+        pauseBtn = actionBtn("Pause", SURFACE, v -> sendServiceAction(BotService.ACTION_TOGGLE_PAUSE));
+        actions.addView(pauseBtn, weightedLp(1, dp(6)));
+        actions.addView(actionBtn("Resync", SURFACE, v -> sendServiceAction(BotService.ACTION_RESYNC)),
+                weightedLp(1, dp(6)));
+        actions.addView(actionBtn("Stop", 0xFF763344, v -> sendServiceAction(BotService.ACTION_STOP)),
+                weightedLp(1, 0));
+        session.addView(actions);
+        root.addView(session);
 
-        confirmText = new TextView(this);
-        confirmText.setTextColor(0xFFECFDF5);
-        confirmText.setTextSize(13);
-        confirmText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        confirmCard.addView(confirmText);
+        LinearLayout permissions = card();
+        permissions.addView(sectionTitle("Permissions"));
+        LinearLayout row = rowLayout(dp(10));
+        accBtn = actionBtn("Access", SURFACE, v ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        ovBtn = actionBtn("Overlay", SURFACE, v ->
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()))));
+        row.addView(accBtn, weightedLp(1, dp(6)));
+        row.addView(ovBtn, weightedLp(1, 0));
+        permissions.addView(row);
+        root.addView(permissions);
+        TextView note = label("For practice against bots. Use Board → Test UCI to try the selected style locally.", 12, MUTED);
+        note.setPadding(dp(4), dp(12), dp(4), 0);
+        root.addView(note);
+    }
 
-        LinearLayout confirmBtns = rowLayout(dp(8));
-        confirmBtns.addView(actionBtn("Confirm & Tap", 0xFF16A34A,
-                v -> sendServiceAction(BotService.ACTION_CONFIRM_MOVE)), weightedLp(1.2f, dp(6)));
-        confirmBtns.addView(actionBtn("Skip Move", 0xFF9A3412,
-                v -> sendServiceAction(BotService.ACTION_SKIP_MOVE)), weightedLp(1f, 0));
-        confirmCard.addView(confirmBtns);
-        root.addView(confirmCard);
-
-        // Board / Engine / FEN Card
+    private void buildBoard(LinearLayout root) {
         LinearLayout stateCard = card();
-        TextView boardHdr = sectionTitle("Board & Stockfish Engine");
-        stateCard.addView(boardHdr);
-
-        LinearLayout splitRow = rowLayout(dp(6));
-
-        boardView = new TextView(this);
-        boardView.setTypeface(Typeface.MONOSPACE);
-        boardView.setTextSize(11);
-        boardView.setTextColor(0xFFE2E8F0);
-        boardView.setBackground(pill(0xFF090E17, 8));
-        boardView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        boardView.setTextIsSelectable(true);
-        splitRow.addView(boardView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        engineView = new TextView(this);
+        LinearLayout bar = rowLayout(0);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        boardLabel = sectionTitle("Board");
+        bar.addView(boardLabel, weightedLp(1, dp(4)));
+        testBtn = actionBtn("Test UCI", MINT, v -> runEngineSelfTest());
+        bar.addView(testBtn);
+        stateCard.addView(bar);
+        boardView = new BoardView(this);
+        boardView.setOnLongClickListener(v -> {
+            copyToClipboard("Board", BotLog.getState().boardText);
+            return true;
+        });
+        LinearLayout field = rowLayout(dp(12));
+        field.addView(boardView, new LinearLayout.LayoutParams(-1, -2));
+        stateCard.addView(field);
+        engineView = label("", 13, MINT);
         engineView.setTypeface(Typeface.MONOSPACE);
-        engineView.setTextSize(11);
-        engineView.setTextColor(0xFF93C5FD);
-        engineView.setBackground(pill(0xFF090E17, 8));
-        engineView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        engineView.setPadding(0, dp(12), 0, 0);
         engineView.setTextIsSelectable(true);
-        LinearLayout.LayoutParams engLp = weightedLp(1f, 0);
-        engLp.setMargins(dp(8), 0, 0, 0);
-        engLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        splitRow.addView(engineView, engLp);
-        stateCard.addView(splitRow);
-
+        stateCard.addView(engineView);
         LinearLayout fenRow = rowLayout(dp(8));
         fenRow.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView fenScroll = new HorizontalScrollView(this);
-        fenScroll.setBackground(pill(0xFF090E17, 8));
+        fenScroll.setBackground(pill(INK, 8));
         fenScroll.setPadding(dp(8), dp(6), dp(8), dp(6));
         fenView = new TextView(this);
         fenView.setTypeface(Typeface.MONOSPACE);
@@ -247,7 +283,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
         fenScroll.addView(fenView);
         fenRow.addView(fenScroll, weightedLp(1f, dp(6)));
 
-        Button copyFenBtn = smallBtn("Copy FEN", 0xFF334155, v -> {
+        Button copyFenBtn = smallBtn("Copy FEN", SURFACE, v -> {
             String fen = BotLog.getState().fen;
             if (fen == null || "-".equals(fen)) {
                 Toast.makeText(this, "No FEN captured yet", Toast.LENGTH_SHORT).show();
@@ -259,30 +295,33 @@ public class MainActivity extends Activity implements BotLog.Listener {
         stateCard.addView(fenRow);
         root.addView(stateCard);
 
-        // Console / Event Log Card
+    }
+
+    private void buildLogs(LinearLayout root) {
         LinearLayout logCard = card();
         LinearLayout logBar = new LinearLayout(this);
         logBar.setOrientation(LinearLayout.HORIZONTAL);
         logBar.setGravity(Gravity.CENTER_VERTICAL);
 
         logHeader = sectionTitle("Console Log");
-        logBar.addView(logHeader, weightedLp(1f, dp(4)));
+        logCard.addView(logHeader);
+        logBar.setPadding(0, dp(10), 0, 0);
 
-        filterBtn = smallBtn("All", 0xFF334155, v -> cycleFilter());
+        filterBtn = smallBtn("All", SURFACE, v -> cycleFilter());
         autoScrollBtn = smallBtn("Auto", 0xFF0F766E, v -> toggleAutoScroll());
-        Button copyLogsBtn = smallBtn("Copy", 0xFF334155, v -> copyAllLogs());
+        Button copyLogsBtn = smallBtn("Copy", SURFACE, v -> copyAllLogs());
         Button clearLogsBtn = smallBtn("Clear", 0xFF7F1D1D, v -> BotLog.clearLogs());
 
-        logBar.addView(filterBtn, wrapMargin(dp(4)));
-        logBar.addView(autoScrollBtn, wrapMargin(dp(4)));
-        logBar.addView(copyLogsBtn, wrapMargin(dp(4)));
-        logBar.addView(clearLogsBtn);
+        logBar.addView(filterBtn, weightedLp(1f, dp(4)));
+        logBar.addView(autoScrollBtn, weightedLp(1f, dp(4)));
+        logBar.addView(copyLogsBtn, weightedLp(1f, dp(4)));
+        logBar.addView(clearLogsBtn, weightedLp(1f, 0));
         logCard.addView(logBar);
 
         logScroll = new ScrollView(this);
-        logScroll.setBackground(pill(0xFF070B12, 8));
+        logScroll.setBackground(pill(INK, 8));
         LinearLayout.LayoutParams logScrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(dp(260), getResources().getDisplayMetrics().heightPixels - dp(315)));
         logScrollLp.setMargins(0, dp(8), 0, 0);
         logScroll.setLayoutParams(logScrollLp);
         logScroll.setOnTouchListener((v, ev) -> {
@@ -302,22 +341,61 @@ public class MainActivity extends Activity implements BotLog.Listener {
         logCard.addView(logScroll);
         root.addView(logCard);
 
-        // Help footer
-        TextView help = new TextView(this);
-        help.setTextSize(11);
-        help.setTextColor(0xFF94A3B8);
-        help.setPadding(dp(4), dp(10), dp(4), 0);
-        help.setText("Open Chess.com and start a game, then press Play White or Play Black "
-                + "(when it is that side's turn, or from start position). The floating panel "
-                + "is draggable and lets you Pause, Resync, Confirm moves, or return to this console.\n"
-                + "No screen recording or network access is used.");
-        root.addView(help);
+    }
 
-        setContentView(pageScroll);
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putInt("tab", tab);
+        super.onSaveInstanceState(out);
+    }
 
-        if (BotLog.getEntries().isEmpty()) {
-            BotLog.log(BotLog.Level.INFO, "UI", "ChessBot console ready");
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getBooleanExtra("logs", false)) showTab(2);
+    }
+
+    private void showTab(int index) {
+        tab = index;
+        for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+        highlight(tabs, tab, PANEL);
+        pageScroll.scrollTo(0, 0);
+        if (tab == 2 && autoScroll) scrollLogsToBottom();
+    }
+
+    private void selectStyle(boolean enabled) {
+        human = enabled;
+        prefs.edit().putBoolean(HumanPlay.ENABLED, human).apply();
+        renderStyle();
+        BotLog.log(BotLog.Level.INFO, "UI", (human ? "Human Play" : "Engine") + " from next search");
+    }
+
+    private void renderStyle() {
+        highlight(styles, human ? 0 : 1, SURFACE);
+        styleHint.setText(human
+                ? "Strong play with varied openings and occasional small mistakes. Compares up to four lines."
+                : "Stockfish searches one line and always plays its top choice.");
+    }
+
+    private void highlight(Button[] buttons, int index, int base) {
+        for (int i = 0; i < buttons.length; i++) {
+            boolean selected = i == index;
+            buttons[i].setSelected(selected);
+            buttons[i].setTextColor(selected ? INK : WHITE);
+            buttons[i].setBackground(pill(selected ? MINT : base, 10));
         }
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView label(String text, float size, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
     }
 
     @Override
@@ -350,6 +428,10 @@ public class MainActivity extends Activity implements BotLog.Listener {
             refreshUi();
             return;
         }
+        if (selfTestRunning) {
+            Toast.makeText(this, "Wait for the engine test to finish", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Intent svc = new Intent(this, BotService.class)
                 .setAction(BotService.ACTION_START)
                 .putExtra(BotService.EXTRA_SIDE, white)
@@ -362,14 +444,19 @@ public class MainActivity extends Activity implements BotLog.Listener {
     }
 
     private void sendServiceAction(String action) {
+        if (!BotLog.getState().running) {
+            Toast.makeText(this, "No active session", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Intent i = new Intent(this, BotService.class).setAction(action);
         startService(i);
     }
 
-    private void cycleThinkTime() {
-        timeIndex = (timeIndex + 1) % TIME_PRESETS.length;
+    private void selectTime(int index) {
+        timeIndex = index;
+        prefs.edit().putInt("time", timeIndex).apply();
         movetimeMs = TIME_PRESETS[timeIndex];
-        timeBtn.setText("Time: " + movetimeMs + "ms");
+        highlight(times, timeIndex, SURFACE);
         BotLog.updateState(s -> s.movetimeMs = movetimeMs);
         if (BotLog.getState().running) {
             Intent i = new Intent(this, BotService.class)
@@ -392,7 +479,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
 
     private void toggleAutoScroll() {
         autoScroll = !autoScroll;
-        autoScrollBtn.setBackground(pill(autoScroll ? 0xFF0F766E : 0xFF334155, 6));
+        autoScrollBtn.setBackground(pill(autoScroll ? 0xFF0F766E : SURFACE, 6));
         autoScrollBtn.setText(autoScroll ? "Auto" : "Manual");
         if (autoScroll) scrollLogsToBottom();
     }
@@ -424,6 +511,9 @@ public class MainActivity extends Activity implements BotLog.Listener {
         testBtn.setEnabled(false);
         BotLog.log(BotLog.Level.INFO, "TEST", "Running Stockfish self-test on start position...");
 
+        final boolean testHuman = human;
+        final long testTime = movetimeMs;
+        testBtn.setText("Testing…");
         new Thread(() -> {
             Stockfish sf = null;
             try {
@@ -432,10 +522,17 @@ public class MainActivity extends Activity implements BotLog.Listener {
                 String fen = ChessLogic.buildFen(start, true, cr, "-", 0, 1);
                 String path = getApplicationInfo().nativeLibraryDir + "/libstockfish.so";
                 sf = new Stockfish(path);
-                Stockfish.Result res = sf.search(fen, 250L);
+                HumanPlay.Decision d = HumanPlay.search(sf, fen, testTime, start, true, testHuman);
+                Stockfish.Result res = d.move;
+                if (res.engineDead || !ChessLogic.canOriginateMove(start, res.bestMove, true)) {
+                    throw new IllegalStateException(res.error != null ? res.error : "Missing legal opening");
+                }
                 final String ascii = ChessLogic.formatBoard(start);
                 BotLog.updateState(s -> {
                     s.boardText = ascii;
+                    s.sideWhite = true;
+                    s.choice = res.bestMove + "  ·  " + d.description;
+                    s.statusMessage = "Local test complete";
                     s.fen = fen;
                     s.lastMove = res.bestMove != null ? res.bestMove : "-";
                     s.engineEval = res.formatScore();
@@ -444,24 +541,20 @@ public class MainActivity extends Activity implements BotLog.Listener {
                     s.engineNodes = res.nodes;
                     s.engineTimeMs = res.timeMs;
                     s.enginePv = res.pv == null || res.pv.isEmpty() ? "-" : res.pv;
-                    s.engineAlive = !res.engineDead;
+                    s.engineAlive = false;
                 });
-                if (res.engineDead) {
-                    BotLog.log(BotLog.Level.ERROR, "TEST", "Self-test engine failed: " + res.error);
-                } else {
-                    BotLog.log(BotLog.Level.ENGINE, "TEST",
-                            "Self-test OK: best=" + res.bestMove
-                                    + " eval=" + res.formatScore()
-                                    + " d" + res.depth + "/" + res.seldepth
-                                    + " (" + res.timeMs + "ms)",
-                            res.pv.isEmpty() ? null : ("PV: " + res.pv));
-                }
+                BotLog.log(BotLog.Level.ENGINE, "TEST",
+                        "Self-test OK: " + d.description + " | move=" + res.bestMove
+                                + " eval=" + res.formatScore() + " d" + res.depth + "/" + res.seldepth
+                                + " (" + res.timeMs + "ms)", "PV: " + res.pv);
             } catch (Exception e) {
+                uiHandler.post(() -> Toast.makeText(this, "Test failed. See Log.", Toast.LENGTH_SHORT).show());
                 BotLog.log(BotLog.Level.ERROR, "TEST", "Self-test error: " + e.getMessage());
             } finally {
                 if (sf != null) sf.close();
                 selfTestRunning = false;
                 uiHandler.post(() -> {
+                    testBtn.setText("Test UCI");
                     testBtn.setEnabled(true);
                     refreshUi();
                 });
@@ -474,20 +567,19 @@ public class MainActivity extends Activity implements BotLog.Listener {
         boolean ov = Settings.canDrawOverlays(this);
         BotLog.State st = BotLog.getState();
 
-        statusBadge.setText(st.botState);
+        String status = st.botState.replace('_', ' ').toLowerCase(Locale.US);
+        statusBadge.setText(Character.toUpperCase(status.charAt(0)) + status.substring(1));
         statusBadge.setBackground(pill(badgeColor(st.botState), 10));
 
-        accBtn.setText("1. Access: " + (acc ? "ON" : "OFF"));
-        accBtn.setBackground(pill(acc ? 0xFF14532D : 0xFF7F1D1D, 8));
-        ovBtn.setText("2. Overlay: " + (ov ? "ON" : "OFF"));
-        ovBtn.setBackground(pill(ov ? 0xFF14532D : 0xFF78350F, 8));
-
-        String sideStr = st.running ? (st.sideWhite ? "White" : "Black") : "Idle";
-        String engStr = st.engineAlive ? "Alive" : (st.running ? "Starting/Down" : "Idle");
-        infoView.setText(String.format(Locale.US,
-                "Status : %s\nSide   : %s  |  Ply: %d  |  Window: %s\nEngine : %s (restarts=%d)  |  Taps: %d (%s)",
-                st.statusMessage, sideStr, st.plyCount, st.windowPackage,
-                engStr, st.engineRestarts, TapService.count, TapService.last));
+        accBtn.setText(acc ? "Access on" : "Enable access");
+        accBtn.setBackground(pill(acc ? 0xFF21594E : SURFACE, 10));
+        ovBtn.setText(ov ? "Overlay on" : "Enable overlay");
+        ovBtn.setBackground(pill(ov ? 0xFF21594E : SURFACE, 10));
+        infoView.setText(st.running ? (st.sideWhite ? "White" : "Black") + "  ·  "
+                + st.plyCount + " ply  ·  " + st.statusMessage
+                : st.choice.isEmpty() ? "Choose a side to start." : st.statusMessage);
+        choiceView.setText(st.choice);
+        choiceView.setVisibility(st.choice.isEmpty() ? View.GONE : View.VISIBLE);
 
         pauseBtn.setEnabled(st.running);
         pauseBtn.setText(st.paused ? "Resume" : "Pause");
@@ -499,15 +591,22 @@ public class MainActivity extends Activity implements BotLog.Listener {
         }
 
         boolean showConfirm = st.awaitingConfirmMove != null && !st.awaitingConfirmMove.isEmpty();
+        if (showConfirm && confirmCard.getVisibility() != View.VISIBLE) pageScroll.scrollTo(0, 0);
         confirmCard.setVisibility(showConfirm ? View.VISIBLE : View.GONE);
         if (showConfirm) {
             confirmText.setText("Confirm move: " + st.awaitingConfirmMove
                     + "  (eval " + st.engineEval + ", d" + st.engineDepth + ")");
         }
 
-        if (!lastBoardText.equals(st.boardText)) {
+        boardLabel.setText("-".equals(st.fen) ? "No position yet" : st.running ? "Live board" : "Last position");
+        if (!lastBoardText.equals(st.boardText) || !lastFenText.equals(st.fen)
+                || lastOrientation != st.sideWhite || !highlighted.equals(st.lastMove)) {
             lastBoardText = st.boardText;
-            boardView.setText(st.boardText);
+            lastOrientation = st.sideWhite;
+            highlighted = st.lastMove;
+            boolean hasBoard = !"-".equals(st.fen);
+            boardView.setVisibility(hasBoard ? View.VISIBLE : View.GONE);
+            if (hasBoard) boardView.setPosition(st.fen, st.sideWhite, st.lastMove, st.boardText);
         }
         String engText = formatEngineCard(st);
         if (!lastEngineText.equals(engText)) {
@@ -524,6 +623,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
 
     private String formatEngineCard(BotLog.State st) {
         StringBuilder sb = new StringBuilder();
+        if (!st.choice.isEmpty()) sb.append(st.choice).append("\n\n");
         sb.append("Last : ").append(st.lastMove).append('\n');
         sb.append("Pend : ").append(st.pendingMove).append('\n');
         sb.append("Eval : ").append(st.engineEval).append('\n');
@@ -531,6 +631,12 @@ public class MainActivity extends Activity implements BotLog.Listener {
         sb.append("Nodes: ").append(formatNodes(st.engineNodes)).append('\n');
         sb.append("Time : ").append(st.engineTimeMs).append("ms\n");
         sb.append("PV   : ").append(st.enginePv);
+        if (st.running) {
+            sb.append("\nApp  : ").append(st.windowPackage)
+              .append("\nTaps : ").append(TapService.count).append(" (").append(TapService.last).append(")")
+              .append("\nEngine: ").append(st.engineAlive ? "Ready" : "Offline")
+              .append(" · ").append(st.engineRestarts).append(" restarts");
+        }
         return sb.toString();
     }
 
@@ -611,7 +717,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
         if ("ERROR".equals(state)) return 0xFF991B1B;
         if ("GAME_OVER".equals(state)) return 0xFF6D28D9;
         if ("WAITING_OPPONENT".equals(state) || "CONFIRMING_MOVE".equals(state)) return 0xFF0F766E;
-        return 0xFF334155;
+        return SURFACE;
     }
 
     private boolean isAccessibilityOn() {
@@ -635,8 +741,8 @@ public class MainActivity extends Activity implements BotLog.Listener {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(pill(0xFF111827, 10));
-        int p = dp(12);
+        l.setBackground(pill(PANEL, 18));
+        int p = dp(15);
         l.setPadding(p, p, p, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -658,7 +764,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
     private TextView sectionTitle(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextSize(13);
+        tv.setTextSize(16);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(0xFFF1F5F9);
         return tv;
@@ -668,12 +774,15 @@ public class MainActivity extends Activity implements BotLog.Listener {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(12);
-        b.setTextColor(0xFFFFFFFF);
-        b.setBackground(pill(bgColor, 8));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setPadding(dp(8), dp(9), dp(8), dp(9));
+        b.setTextSize(14);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTextColor(bgColor == WHITE || bgColor == MINT ? INK : WHITE);
+        b.setBackground(pill(bgColor, 10));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(44));
+        b.setMinimumHeight(dp(44));
+        b.setPadding(dp(4), dp(7), dp(4), dp(7));
         b.setOnClickListener(l);
         return b;
     }
@@ -689,7 +798,7 @@ public class MainActivity extends Activity implements BotLog.Listener {
         b.setMinimumWidth(0);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        b.setPadding(dp(3), dp(10), dp(3), dp(10));
         b.setOnClickListener(l);
         return b;
     }
@@ -701,17 +810,10 @@ public class MainActivity extends Activity implements BotLog.Listener {
         return lp;
     }
 
-    private LinearLayout.LayoutParams wrapMargin(int rightMarginPx) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, rightMarginPx, 0);
-        return lp;
-    }
-
-    private static GradientDrawable pill(int color, int radiusDp) {
+    private GradientDrawable pill(int color, int radiusDp) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(color);
-        gd.setCornerRadius(radiusDp * 2f);
+        gd.setCornerRadius(dp(radiusDp));
         return gd;
     }
 }

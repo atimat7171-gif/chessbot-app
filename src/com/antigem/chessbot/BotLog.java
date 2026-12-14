@@ -69,6 +69,7 @@ public final class BotLog {
         public String lastMove = "-";
         public String pendingMove = "-";
         public String awaitingConfirmMove = "";
+        public String choice = "";
         public String engineEval = "-";
         public int engineDepth;
         public int engineSelDepth;
@@ -98,6 +99,7 @@ public final class BotLog {
             lastMove = o.lastMove;
             pendingMove = o.pendingMove;
             awaitingConfirmMove = o.awaitingConfirmMove;
+            choice = o.choice;
             engineEval = o.engineEval;
             engineDepth = o.engineDepth;
             engineSelDepth = o.engineSelDepth;

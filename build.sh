@@ -9,7 +9,7 @@ mkdir -p "$OUT" gen
 echo "[1/6] resources"
 aapt2 compile --dir res -o "$OUT/res.zip"
 aapt2 link -o "$OUT/base.apk" -I "$AJAR" --manifest AndroidManifest.xml \
-    -R "$OUT/res.zip" -A assets --java gen --min-sdk-version 26 --target-sdk-version 34
+    "$OUT/res.zip" -A assets --java gen --min-sdk-version 26 --target-sdk-version 34
 
 echo "[2/6] javac"
 javac -nowarn -source 8 -target 8 -cp "$AJAR" \
